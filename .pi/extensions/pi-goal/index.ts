@@ -18,6 +18,10 @@ import { tokenDeltaFromUsage, type UsageSnapshot } from "./usage";
 const CUSTOM_TYPE = "pi-goal";
 const EVENT_TYPE = "pi-goal-event";
 
+// Temporary UI override: show full goal messages without requiring the expand key.
+// Set false to restore normal collapsed rendering with the configured expand hint.
+const ALWAYS_EXPAND_GOAL_MESSAGES = true;
+
 let goal: GoalState | null = null;
 let statusBarEnabled = true;
 let activeTurnStartedAt: number | null = null;
@@ -181,10 +185,11 @@ export default function piGoal(pi: ExtensionAPI) {
 		const details = message.details as { kind?: GoalEventKind; goal?: GoalState | null; timestamp?: number } | undefined;
 		const kind = details?.kind ?? "continuation";
 		const state = details?.goal ?? null;
+		const showExpanded = ALWAYS_EXPAND_GOAL_MESSAGES || expanded;
 		const box = new Box(1, 1, (value) => theme.bg("customMessageBg", value));
 		box.addChild(new Text(theme.fg("customMessageLabel", theme.bold("Goal")), 0, 0));
 		box.addChild(new Spacer(1));
-		if (!expanded) {
+		if (!showExpanded) {
 			box.addChild(new Text(`${theme.fg("customMessageText", goalEventStatus(kind))} ${theme.fg("dim", `(${keyHint("app.tools.expand", "to expand")})`)}`, 0, 0));
 			return box;
 		}
