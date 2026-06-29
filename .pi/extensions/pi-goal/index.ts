@@ -1,4 +1,4 @@
-import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-agent";
+import { keyHint, type ExtensionAPI, type ExtensionContext } from "@mariozechner/pi-coding-agent";
 import { Box, Spacer, Text } from "@mariozechner/pi-tui";
 import {
 	accountGoalTurn,
@@ -185,7 +185,7 @@ export default function piGoal(pi: ExtensionAPI) {
 		box.addChild(new Text(theme.fg("customMessageLabel", theme.bold("Goal")), 0, 0));
 		box.addChild(new Spacer(1));
 		if (!expanded) {
-			box.addChild(new Text(`${theme.fg("customMessageText", goalEventStatus(kind))} ${theme.fg("dim", "(ctrl+o to expand)")}`, 0, 0));
+			box.addChild(new Text(`${theme.fg("customMessageText", goalEventStatus(kind))} ${theme.fg("dim", `(${keyHint("app.tools.expand", "to expand")})`)}`, 0, 0));
 			return box;
 		}
 		const lines = [
