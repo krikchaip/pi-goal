@@ -91,6 +91,18 @@ function updateStatusBar(ctx: ExtensionContext) {
 	ctx.ui.setStatus(CUSTOM_TYPE, statusBarEnabled ? statusLine(goal) ?? "" : "");
 }
 
+function refreshRuntimeStateFromSession(pi: ExtensionAPI, ctx: ExtensionContext) {
+	const restored = latestStateFromSession(ctx);
+	goal = restored.goal;
+	statusBarEnabled = restored.statusBarEnabled;
+	if (goal?.status !== "active") {
+		continuationQueued = false;
+	}
+	updateStatusBar(ctx);
+	syncGoalTools(pi);
+	return restored;
+}
+
 const ACTIVE_GOAL_TOOL_NAMES = ["get_goal", "update_goal"];
 
 // Expose read/update tools to the LLM only while a goal is actively being pursued.
@@ -217,7 +229,8 @@ export default function piGoal(pi: ExtensionAPI) {
 			properties: {},
 			additionalProperties: false,
 		} as any,
-		async execute() {
+		async execute(_toolCallId, _params, _signal, _onUpdate, ctx) {
+			refreshRuntimeStateFromSession(pi, ctx);
 			return { content: [{ type: "text", text: JSON.stringify({ goal }, null, 2) }], details: { goal } };
 		},
 	});
@@ -296,6 +309,7 @@ export default function piGoal(pi: ExtensionAPI) {
 			if (params.status !== "complete") {
 				return { content: [{ type: "text", text: "update_goal only accepts status=complete." }], isError: true };
 			}
+			refreshRuntimeStateFromSession(pi, ctx);
 			if (!goal) {
 				return { content: [{ type: "text", text: "No goal is set." }], isError: true };
 			}
@@ -318,6 +332,7 @@ export default function piGoal(pi: ExtensionAPI) {
 			return filtered.length ? filtered.map((value) => ({ value, label: value })) : null;
 		},
 		handler: async (args, ctx) => {
+			refreshRuntimeStateFromSession(pi, ctx);
 			const trimmed = args.trim();
 			const now = Date.now();
 
