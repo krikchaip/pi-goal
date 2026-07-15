@@ -47,7 +47,8 @@ The same Pi agent keeps running normal turns in the same session context until i
 - `create_goal` tool: model can set or replace the current goal only when explicitly requested
 - `get_goal` tool: read current goal state
 - `update_goal` tool: model can only mark the goal `complete`
-- `get_goal` and `update_goal` are only exposed to the model while a goal is `active`; paused, cleared, complete, and budget-limited goals hide them so unrelated sessions are not tempted to call them
+- `pause_goal` tool: model pauses an active goal when user action is required, with a visible blocker and exact requested action
+- `get_goal`, `update_goal`, and `pause_goal` are only exposed to the model while a goal is `active`; paused, cleared, complete, and budget-limited goals hide them so unrelated sessions are not tempted to call them
 - footer status: `Pursuing goal`, `Goal paused`, `Goal achieved`, or `Goal unmet`
 
 ## Flow
@@ -65,7 +66,7 @@ The same Pi agent keeps running normal turns in the same session context until i
 
 ## Completion behavior
 
-The model is instructed to audit completion against real evidence before calling `update_goal`. The `update_goal` tool deliberately accepts only `status: "complete"`; pausing, resuming, clearing, and budget limiting are controlled by the user or extension runtime. The final turn is still accounted even when the model completes the goal mid-turn.
+The model is instructed to audit completion against real evidence before calling `update_goal`. The `update_goal` tool deliberately accepts only `status: "complete"`. When user-only action blocks work, the model can call `pause_goal` with an actionable reason; autonomous continuation stops until the user runs `/goal resume`. The final turn is still accounted even when the model completes the goal mid-turn.
 
 ## State
 

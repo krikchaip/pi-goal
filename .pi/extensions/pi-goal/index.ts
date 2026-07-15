@@ -10,7 +10,6 @@ import {
 	truncateObjective,
 	type GoalEventKind,
 	type GoalState,
-	type GoalStatus,
 	normalizeTokenBudget,
 } from "./goal-state";
 import { tokenDeltaFromUsage, type UsageSnapshot } from "./usage";
@@ -35,12 +34,15 @@ function goalContentForLLM(kind: GoalEventKind, state: GoalState): string {
 	switch (kind) {
 		case "active":
 		case "continuation":
-		case "resumed":
 			return continuationPrompt(state);
+		case "resumed":
+			return resumePrompt(state);
 		case "budget_limited":
 			return budgetLimitPrompt(state);
 		case "paused":
-			return `The active goal has been paused by the user. Stop pursuing it for now and wait for further instructions.\n\nObjective: ${state.objective}`;
+			return `The active goal has been paused by the user. Do not pursue it further. The user must explicitly run /goal resume before it may continue.\n\nObjective: ${state.objective}`;
+		case "paused_by_agent":
+			return `The active goal is paused. Your pause request was applied and automatic continuation will not run after this agent operation ends. Do not pursue this goal further. The user must explicitly run /goal resume before it may continue.\n\nObjective: ${state.objective}`;
 		case "cleared":
 			return `The active goal has been cleared by the user. Stop pursuing it.\n\nObjective was: ${state.objective}`;
 		case "complete":
@@ -103,9 +105,9 @@ function refreshRuntimeStateFromSession(pi: ExtensionAPI, ctx: ExtensionContext)
 	return restored;
 }
 
-const ACTIVE_GOAL_TOOL_NAMES = ["get_goal", "update_goal"];
+const ACTIVE_GOAL_TOOL_NAMES = ["get_goal", "update_goal", "pause_goal"];
 
-// Expose read/update tools to the LLM only while a goal is actively being pursued.
+// Expose active-goal tools to the LLM only while a goal is actively being pursued.
 // Keep create_goal available so the model can set or replace a goal when explicitly asked.
 function syncGoalTools(pi: ExtensionAPI) {
 	const wantActiveTools = goal?.status === "active";
@@ -163,6 +165,13 @@ Do not rely on intent, partial progress, elapsed effort, memory of earlier work,
 Do not call update_goal unless the goal is complete. Do not mark a goal complete merely because the budget is nearly exhausted or because you are stopping work.`;
 }
 
+function resumePrompt(state: GoalState): string {
+	const priorPause = state.pauseReason
+		? `\nPrevious pause reason:\n<previous_pause_reason>\n${state.pauseReason}\n</previous_pause_reason>\n`
+		: "";
+	return `The user ran /goal resume. Reassess any prior blocker and continue working toward the goal.${priorPause}\n${continuationPrompt(state)}`;
+}
+
 function budgetLimitPrompt(state: GoalState): string {
 	return `The active thread goal has reached its token budget.
 
@@ -180,6 +189,13 @@ Budget:
 The system has marked the goal as budget_limited, so do not start new substantive work for this goal. Wrap up this turn soon: summarize useful progress, identify remaining work or blockers, and leave the user with a clear next step.
 
 Do not call update_goal unless the goal is actually complete.`;
+}
+
+function pauseGoal(pi: ExtensionAPI, ctx: ExtensionContext, state: GoalState, reason?: string): GoalState {
+	const next: GoalState = { ...state, status: "paused", pauseReason: reason, updatedAt: Date.now() };
+	persist(pi, ctx, next);
+	emitGoalEvent(pi, reason ? "paused_by_agent" : "paused", next);
+	return next;
 }
 
 function queueContinuation(pi: ExtensionAPI, state: GoalState) {
@@ -210,6 +226,9 @@ export default function piGoal(pi: ExtensionAPI) {
 		];
 		if (state) {
 			lines.push(`${theme.fg("dim", "Goal: ")}${theme.fg("customMessageText", state.objective)}`);
+			if ((kind === "paused_by_agent" || kind === "resumed") && state.pauseReason) {
+				lines.push(`${theme.fg("dim", kind === "paused_by_agent" ? "Reason: " : "Previous pause: ")}${theme.fg("customMessageText", state.pauseReason)}`);
+			}
 			lines.push(`${theme.fg("dim", "Usage: ")}${theme.fg("customMessageText", goalUsage(state))}`);
 		}
 		box.addChild(new Text(lines.join("\n"), 0, 0));
@@ -314,12 +333,51 @@ export default function piGoal(pi: ExtensionAPI) {
 				return { content: [{ type: "text", text: "No goal is set." }], isError: true };
 			}
 			const now = Date.now();
-			const next: GoalState = { ...goal, status: "complete", updatedAt: now };
+			const next: GoalState = { ...goal, status: "complete", pauseReason: undefined, updatedAt: now };
 			persist(pi, ctx, next);
 			emitGoalEvent(pi, "complete", next);
 			return {
 				content: [{ type: "text", text: JSON.stringify({ goal: next, remainingTokens: next.tokenBudget == null ? null : Math.max(0, next.tokenBudget - next.tokensUsed) }, null, 2) }],
 				details: { goal: next },
+			};
+		},
+	});
+
+	pi.registerTool({
+		name: "pause_goal",
+		label: "Pause Goal",
+		description: "Pause the current active goal when user action, approval, or an answer is required before work can continue.",
+		promptSnippet: "Pause a blocked goal and state the exact user action needed",
+		promptGuidelines: [
+			"Use pause_goal only when progress requires user-only action, approval, credentials, a decision, or an unavailable external dependency.",
+			"Complete all safe work first. Do not pause for routine uncertainty or work you can still perform.",
+			"Set reason to a concise user-facing blocker with evidence and the exact action needed from the user.",
+			"After pause_goal succeeds, do not pursue this goal again until the user runs /goal resume.",
+		],
+		parameters: {
+			type: "object",
+			properties: {
+				reason: {
+					type: "string",
+					description: "User-facing blocker, evidence, and exact action needed to resume the goal.",
+				},
+			},
+			required: ["reason"],
+			additionalProperties: false,
+		} as any,
+		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+			refreshRuntimeStateFromSession(pi, ctx);
+			if (!goal || goal.status !== "active") {
+				return { content: [{ type: "text", text: "No active goal to pause." }], isError: true };
+			}
+			const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+			if (!reason) {
+				return { content: [{ type: "text", text: "reason is required." }], isError: true };
+			}
+			const next = pauseGoal(pi, ctx, goal, reason);
+			return {
+				content: [{ type: "text", text: "Goal paused. Automatic continuation will not run after this agent operation ends. The user must run /goal resume before it continues." }],
+				details: { goal: next, reason },
 			};
 		},
 	});
@@ -338,7 +396,10 @@ export default function piGoal(pi: ExtensionAPI) {
 
 			if (!trimmed || trimmed === "status") {
 				if (!goal) ctx.ui.notify("Usage: /goal [--tokens 50k] <objective>", "info");
-				else ctx.ui.notify(`${statusLine(goal)}\nObjective: ${goal.objective}\nStatus bar: ${statusBarEnabled ? "on" : "off"}`, "info");
+				else {
+					const pauseReason = goal.status === "paused" && goal.pauseReason ? `\nReason: ${goal.pauseReason}` : "";
+					ctx.ui.notify(`${statusLine(goal)}\nObjective: ${goal.objective}${pauseReason}\nStatus bar: ${statusBarEnabled ? "on" : "off"}`, "info");
+				}
 				return;
 			}
 
@@ -361,16 +422,23 @@ export default function piGoal(pi: ExtensionAPI) {
 				return;
 			}
 
-			if (trimmed === "pause" || trimmed === "resume") {
+			if (trimmed === "pause") {
 				if (!goal) {
 					ctx.ui.notify("No goal is set.", "warning");
 					return;
 				}
-				const status: GoalStatus = trimmed === "pause" ? "paused" : "active";
-				const next = { ...goal, status, updatedAt: now };
+				pauseGoal(pi, ctx, goal);
+				return;
+			}
+
+			if (trimmed === "resume") {
+				if (!goal) {
+					ctx.ui.notify("No goal is set.", "warning");
+					return;
+				}
+				const next: GoalState = { ...goal, status: "active", updatedAt: now };
 				persist(pi, ctx, next);
-				emitGoalEvent(pi, status === "active" ? "resumed" : "paused", next);
-				if (status === "active" && ctx.isIdle()) queueContinuation(pi, next);
+				emitGoalEvent(pi, "resumed", next, ctx.isIdle() ? { triggerTurn: true, deliverAs: "followUp" } : undefined);
 				return;
 			}
 

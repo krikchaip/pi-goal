@@ -33,6 +33,23 @@ test("update_goal remains completion-only in schema and guidance", () => {
 	assert.match(indexSource, /Do not use update_goal to pause, resume, abandon, or budget-limit a goal/);
 });
 
+test("pause_goal pauses only active goals and is hidden outside active goal mode", () => {
+	assert.match(indexSource, /const ACTIVE_GOAL_TOOL_NAMES = \["get_goal", "update_goal", "pause_goal"\]/);
+	assert.match(indexSource, /name: "pause_goal"/);
+	assert.match(indexSource, /required: \["reason"\]/);
+	assert.match(indexSource, /if \(!goal \|\| goal\.status !== "active"\)/);
+	assert.match(indexSource, /const next = pauseGoal\(pi, ctx, goal, reason\);/);
+	assert.match(indexSource, /function pauseGoal\([\s\S]*?status: "paused"[\s\S]*?persist\(pi, ctx, next\);[\s\S]*?emitGoalEvent\(pi, reason \? "paused_by_agent" : "paused", next\);/);
+});
+
+test("resume delivers one resumed continuation with the original goal and prior pause reason", () => {
+	assert.match(indexSource, /function resumePrompt\(state: GoalState\)/);
+	assert.match(indexSource, /Previous pause reason:/);
+	assert.match(indexSource, /The user ran \/goal resume\. Reassess any prior blocker/);
+	assert.match(indexSource, /emitGoalEvent\(pi, "resumed", next, ctx\.isIdle\(\) \? \{ triggerTurn: true, deliverAs: "followUp" \} : undefined\);/);
+	assert.doesNotMatch(indexSource, /if \(status === "active" && ctx\.isIdle\(\) queueContinuation\(pi, next\);/);
+});
+
 test("README documents the model-set goal and completion accounting contracts", () => {
 	assert.match(readme, /`create_goal` tool: model can set or replace the current goal only when explicitly requested/);
 	assert.match(readme, /The final turn is still accounted even when the model completes the goal mid-turn/);

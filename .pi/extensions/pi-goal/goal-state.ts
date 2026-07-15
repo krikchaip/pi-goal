@@ -8,11 +8,12 @@ export type GoalState = {
 	tokenBudget: number | null;
 	tokensUsed: number;
 	timeUsedSeconds: number;
+	pauseReason?: string;
 	createdAt: number;
 	updatedAt: number;
 };
 
-export type GoalEventKind = "active" | "continuation" | "paused" | "resumed" | "cleared" | "budget_limited" | "complete";
+export type GoalEventKind = "active" | "continuation" | "paused" | "paused_by_agent" | "resumed" | "cleared" | "budget_limited" | "complete";
 
 export function parseTokenBudget(input: string): { objective: string; tokenBudget: number | null; error?: string } {
 	const match = input.match(/(?:^|\s)--tokens(?:=|\s+)(\S+\s*[kKmM]?)(?:\s|$)/);
@@ -79,6 +80,7 @@ export function goalEventStatus(kind: GoalEventKind): string {
 		active: "active",
 		continuation: "continuing",
 		paused: "paused",
+		paused_by_agent: "paused",
 		resumed: "resumed",
 		cleared: "cleared",
 		budget_limited: "budget reached",

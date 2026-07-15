@@ -114,6 +114,7 @@ test("truncateObjective collapses whitespace and truncates at max", () => {
 test("goalEventStatus maps event kinds to display labels", () => {
 	assert.equal(goalEventStatus("active"), "active");
 	assert.equal(goalEventStatus("continuation"), "continuing");
+	assert.equal(goalEventStatus("paused_by_agent"), "paused");
 	assert.equal(goalEventStatus("budget_limited"), "budget reached");
 	assert.equal(goalEventStatus("complete"), "achieved");
 });
