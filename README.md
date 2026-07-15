@@ -33,7 +33,7 @@ pi install git:github.com/Michaelliv/pi-goal
 
 When a goal is active, the extension shows compact visible lifecycle markers like `Goal active` and `Goal continuing`; expand them with `ctrl+o` to inspect the objective and usage. The full continuation instructions ride along as the content of that custom message, so the model always has the objective and audit guidance in the transcript while the renderer keeps the visible UI compact.
 
-The same Pi agent keeps running normal turns in the same session context until it calls `update_goal({ status: "complete" })`, the user pauses/clears it, or the token budget is reached. Reloading Pi pauses an active goal instead of silently resuming it; use `/goal resume` to continue.
+The same Pi agent keeps running normal turns in the same session context until it calls `update_goal({ status: "complete" })`, the user pauses/clears it, or the token budget is reached. Any restored active goal is paused before another agent turn can continue it. After reopening Pi, reloading extensions, resuming a session, or forking a session, review current state and use `/goal resume` to continue. Every paused turn reminds the model not to advance the goal unless the user explicitly runs `/goal resume`; built-in tools remain available for unrelated one-shot work.
 
 ## What it adds
 
@@ -70,7 +70,7 @@ The model is instructed to audit completion against real evidence before calling
 
 ## State
 
-Goal state is stored as Pi custom session entries with `customType: "pi-goal"`. It follows the active session branch, survives reloads, and does not require an external database.
+Goal state is stored as Pi custom session entries with `customType: "pi-goal"`. It follows the active session branch, survives process restarts and reloads, and does not require an external database. Paused, complete, and budget-limited states restore unchanged; restored active states become paused and require explicit `/goal resume`.
 
 ## License
 

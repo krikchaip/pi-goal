@@ -15,6 +15,18 @@ export type GoalState = {
 
 export type GoalEventKind = "active" | "continuation" | "paused" | "paused_by_agent" | "resumed" | "cleared" | "budget_limited" | "complete";
 
+export const RECOVERY_PAUSE_REASON = "Goal execution was interrupted while active. Review current work state before continuing.";
+
+export function pauseActiveGoalForRecovery(state: GoalState, now = Date.now()): GoalState {
+	if (state.status !== "active") return state;
+	return {
+		...state,
+		status: "paused",
+		pauseReason: RECOVERY_PAUSE_REASON,
+		updatedAt: now,
+	};
+}
+
 export function parseTokenBudget(input: string): { objective: string; tokenBudget: number | null; error?: string } {
 	const match = input.match(/(?:^|\s)--tokens(?:=|\s+)(\S+\s*[kKmM]?)(?:\s|$)/);
 	if (!match) return { objective: input.trim(), tokenBudget: null };

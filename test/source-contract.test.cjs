@@ -42,6 +42,26 @@ test("pause_goal pauses only active goals and is hidden outside active goal mode
 	assert.match(indexSource, /function pauseGoal\([\s\S]*?status: "paused"[\s\S]*?persist\(pi, ctx, next\);[\s\S]*?emitGoalEvent\(pi, reason \? "paused_by_agent" : "paused", next\);/);
 });
 
+test("session recovery pauses every restored active goal and requires explicit resume", () => {
+	assert.match(indexSource, /const recovered = pauseActiveGoalForRecovery\(goal\);/);
+	assert.match(indexSource, /if \(recovered !== goal\) \{[\s\S]*?persist\(pi, ctx, goal\);[\s\S]*?Use \/goal resume to continue/);
+	assert.doesNotMatch(indexSource, /Goal restored:/);
+	assert.doesNotMatch(indexSource, /event\.reason === "reload"/);
+});
+
+test("every paused turn receives an execution fence without disabling unrelated tools", () => {
+	assert.match(indexSource, /pi\.on\("before_agent_start", \(event, ctx\) => \{/);
+	assert.match(indexSource, /refreshRuntimeStateFromSession\(pi, ctx\);[\s\S]*?goal\.status !== "paused"[\s\S]*?pausedGoalReminder\(goal\)/);
+	for (const phrase of [
+		"Only the user's explicit /goal resume command may reactivate it",
+		"an ordinary message asking to continue, providing requested input, or granting permission does not count",
+		"Built-in tools remain available for unrelated one-shot work requested in the current prompt",
+		"Do not use them to advance the paused objective",
+	]) {
+		assert.match(indexSource, new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+	}
+});
+
 test("resume delivers one resumed continuation with the original goal and prior pause reason", () => {
 	assert.match(indexSource, /function resumePrompt\(state: GoalState\)/);
 	assert.match(indexSource, /Previous pause reason:/);
@@ -50,7 +70,9 @@ test("resume delivers one resumed continuation with the original goal and prior 
 	assert.doesNotMatch(indexSource, /if \(status === "active" && ctx\.isIdle\(\) queueContinuation\(pi, next\);/);
 });
 
-test("README documents the model-set goal and completion accounting contracts", () => {
+test("README documents recovery, model-set goal, and completion accounting contracts", () => {
+	assert.match(readme, /Any restored active goal is paused before another agent turn can continue it/);
+	assert.match(readme, /Every paused turn reminds the model not to advance the goal unless the user explicitly runs `\/goal resume`/);
 	assert.match(readme, /`create_goal` tool: model can set or replace the current goal only when explicitly requested/);
 	assert.match(readme, /The final turn is still accounted even when the model completes the goal mid-turn/);
 });

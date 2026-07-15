@@ -12,6 +12,8 @@ const {
 	goalUsage,
 	normalizeTokenBudget,
 	parseTokenBudget,
+	pauseActiveGoalForRecovery,
+	RECOVERY_PAUSE_REASON,
 	statusLine,
 	truncateObjective,
 } = jiti("../.pi/extensions/pi-goal/goal-state.ts");
@@ -131,6 +133,27 @@ test("createGoalState creates a deterministic active goal when time and random a
 		createdAt: 42,
 		updatedAt: 42,
 	});
+});
+
+test("pauseActiveGoalForRecovery pauses interrupted active goals without losing progress", () => {
+	const active = {
+		...createGoalState("ship it", 100, 42, 0.5),
+		tokensUsed: 25,
+		timeUsedSeconds: 7,
+	};
+	assert.deepEqual(pauseActiveGoalForRecovery(active, 55), {
+		...active,
+		status: "paused",
+		pauseReason: RECOVERY_PAUSE_REASON,
+		updatedAt: 55,
+	});
+});
+
+test("pauseActiveGoalForRecovery leaves non-active goals unchanged", () => {
+	for (const status of ["paused", "budget_limited", "complete"]) {
+		const state = { ...createGoalState("ship it", null, 42, 0.5), status };
+		assert.strictEqual(pauseActiveGoalForRecovery(state, 55), state);
+	}
 });
 
 test("accountGoalTurn adds usage and marks active budgeted goals budget-limited", () => {
